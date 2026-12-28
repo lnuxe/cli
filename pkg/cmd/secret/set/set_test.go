@@ -804,10 +804,12 @@ func Test_setRun_shouldNotStore(t *testing.T) {
 
 func Test_getBody(t *testing.T) {
 	tests := []struct {
-		name    string
-		bodyArg string
-		want    string
-		stdin   string
+		name         string
+		bodyArg      string
+		bodyProvided bool
+		want         string
+		wantErr      string
+		stdin        string
 	}{
 		{
 			name:    "literal value",
@@ -824,6 +826,21 @@ func Test_getBody(t *testing.T) {
 			want:  "a secret",
 			stdin: "a secret\n",
 		},
+		{
+			name:    "empty stdin",
+			wantErr: "no value given on standard input",
+			stdin:   "",
+		},
+		{
+			name:    "stdin with only newline characters",
+			wantErr: "no value given on standard input",
+			stdin:   "\r\n",
+		},
+		{
+			name:         "explicit empty body",
+			bodyProvided: true,
+			want:         "",
+		},
 	}
 
 	for _, tt := range tests {
@@ -836,9 +853,14 @@ func Test_getBody(t *testing.T) {
 			assert.NoError(t, err)
 
 			body, err := getBody(&SetOptions{
-				Body: tt.bodyArg,
-				IO:   ios,
+				Body:         tt.bodyArg,
+				BodyProvided: tt.bodyProvided,
+				IO:           ios,
 			})
+			if tt.wantErr != "" {
+				assert.EqualError(t, err, tt.wantErr)
+				return
+			}
 			assert.NoError(t, err)
 
 			assert.Equal(t, tt.want, string(body))

@@ -38,6 +38,7 @@ type SetOptions struct {
 	EnvName         string
 	UserSecrets     bool
 	Body            string
+	BodyProvided    bool
 	DoNotStore      bool
 	Visibility      string
 	RepositoryNames []string
@@ -112,6 +113,8 @@ func NewCmdSet(f *cmdutil.Factory, runF func(*SetOptions) error) *cobra.Command 
 		`),
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			opts.BodyProvided = cmd.Flags().Changed("body")
+
 			// If the user specified a repo directly, then we're using the OverrideBaseRepoFunc set by EnableRepoOverride
 			// So there's no reason to use the specialised BaseRepoFunc that requires remote disambiguation.
 			opts.BaseRepo = f.BaseRepo
@@ -415,6 +418,11 @@ func getBody(opts *SetOptions) ([]byte, error) {
 		return []byte(opts.Body), nil
 	}
 
+	// An explicitly supplied --body "" is a request to set an empty value.
+	if opts.BodyProvided {
+		return []byte{}, nil
+	}
+
 	if opts.IO.CanPrompt() {
 		bodyInput, err := opts.Prompter.Password("Paste your secret:")
 		if err != nil {
@@ -429,7 +437,12 @@ func getBody(opts *SetOptions) ([]byte, error) {
 		return nil, fmt.Errorf("failed to read from standard input: %w", err)
 	}
 
-	return bytes.TrimRight(body, "\r\n"), nil
+	body = bytes.TrimRight(body, "\r\n")
+	if len(body) == 0 {
+		return nil, errors.New("no value given on standard input")
+	}
+
+	return body, nil
 }
 
 func mapRepoNamesToIDs(client *api.Client, host, defaultOwner string, repositoryNames []string) ([]int64, error) {
