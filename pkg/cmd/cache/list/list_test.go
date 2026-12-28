@@ -365,6 +365,51 @@ func (e *verboseExporter) Write(io *iostreams.IOStreams, data any) error {
 	return nil
 }
 
+func TestListRunPagerStartupError(t *testing.T) {
+	reg := &httpmock.Registry{}
+	defer reg.Verify(t)
+	reg.Register(
+		httpmock.REST("GET", "repos/OWNER/REPO/actions/caches"),
+		httpmock.JSONResponse(shared.CachePayload{
+			ActionsCaches: []shared.Cache{
+				{
+					Id:             1,
+					Key:            "foo",
+					CreatedAt:      time.Date(2021, 1, 1, 1, 1, 1, 1, time.UTC),
+					LastAccessedAt: time.Date(2022, 1, 1, 1, 1, 1, 1, time.UTC),
+					SizeInBytes:    100,
+				},
+			},
+			TotalCount: 1,
+		}),
+	)
+
+	ios, _, stdout, stderr := iostreams.Test()
+	ios.SetStdoutTTY(true)
+	ios.SetColorEnabled(false)
+	ios.SetPager("__gh_pager_nonexistent_95081__")
+
+	exporter := cmdutil.NewJSONExporter()
+	exporter.SetFields([]string{"id"})
+
+	opts := ListOptions{
+		IO:       ios,
+		Exporter: exporter,
+		HttpClient: func() (*http.Client, error) {
+			return &http.Client{Transport: reg}, nil
+		},
+		BaseRepo: func() (ghrepo.Interface, error) {
+			return ghrepo.New("OWNER", "REPO"), nil
+		},
+		Limit: 30,
+	}
+
+	err := listRun(&opts)
+	assert.NoError(t, err)
+	assert.Equal(t, "[{\"id\":1}]\n", stdout.String())
+	assert.Contains(t, stderr.String(), "Failed to start pager:")
+}
+
 func Test_humanFileSize(t *testing.T) {
 	tests := []struct {
 		name string
